@@ -113,10 +113,10 @@ def frame(day, minute, scope=None):
     meta = F.STATE.get("meta") or {}
     ind = F.STATE.get("industry") or {}
     stocks = {}
-    n50 = F.STATE.get("nifty50") or set()
-    scoped = scope == "nifty50" and bool(n50)
+    members = F.STATE.get(scope) if scope in ("nifty50", "niftybank") else None
+    scoped = bool(members)
     for s, x in P.items():
-        if s in IDX or (scoped and s not in n50):
+        if s in IDX or (scoped and s not in members):
             continue
         b, mins = _upto(x, minute)
         if not len(b) or not x["prev"]:
@@ -166,7 +166,7 @@ def frame(day, minute, scope=None):
     sectors = sorted([{"name": k, "pct": round(float(np.mean([r["pct"] for r in v])), 2), "up": sum(r["pct"] > 0 for r in v),
                        "down": sum(r["pct"] < 0 for r in v), "n": len(v)} for k, v in secs.items()], key=lambda s: -s["pct"])
     hh, mm = divmod(555 + minute, 60)
-    out = {"time": f"{day}T{hh:02d}:{mm:02d}:00+05:30", "market": "replay", "scope": "nifty50" if scoped else "all", "replay": {"date": day, "minute": minute},
+    out = {"time": f"{day}T{hh:02d}:{mm:02d}:00+05:30", "market": "replay", "scope": scope if scoped else "all", "replay": {"date": day, "minute": minute},
            "errors": 0, "indices": idx, "stocks": rows, "sectors": sectors,
            "bull": [r["sym"] for r in bull], "bear": [r["sym"] for r in bear]}
     with LOCK:

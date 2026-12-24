@@ -55,7 +55,7 @@ def sector_of(sym, industry):
 
 
 STATE = {"stocks": {}, "indices": {}, "meta": {}, "daily": {}, "daily_idx": {}, "industry": {}, "trail": {},
-         "time": None, "errors": 0, "slow_until": 0, "nifty50": set()}
+         "time": None, "errors": 0, "slow_until": 0, "nifty50": set(), "niftybank": set()}
 GOT, LOCK = {}, threading.Lock()
 
 
@@ -68,11 +68,19 @@ def fno_list():
             for r in rows if r.get("series") == "EQ"}
 
 
-def nifty50_members():
-    """The Nifty 50's constituent symbols (NSE market-watch), for the page's Nifty 50 scope."""
-    q = urllib.parse.quote("NIFTY 50")
+def index_members(name):
+    """An index's constituent symbols (NSE market-watch), for the page's index scopes."""
+    q = urllib.parse.quote(name)
     rows = M.get_json(f"https://www.nseindia.com/api/NextApi/apiClient/marketWatchApi?functionName=getIndicesData&symbol={q}")["data"]["data"]
     return {r["symbol"] for r in rows if r.get("series") == "EQ"}
+
+
+def refresh_scopes(log=print):
+    for key, ix in (("nifty50", "NIFTY 50"), ("niftybank", "NIFTY BANK")):
+        try:
+            STATE[key] = index_members(ix)
+        except Exception as e:
+            log(f"{ix} list: {e}")
 
 
 def industries():
@@ -337,9 +345,10 @@ def snapshot(paths=True, scope=None):
         stocks = list(STATE["stocks"].values())
         idx = dict(STATE["indices"])
     stocks, idx = _live(stocks, idx)
-    scoped = scope == "nifty50" and bool(STATE.get("nifty50"))
-    if scoped:      # copies only: ranks are re-done within the Nifty 50, global ranks stay untouched
-        stocks = [dict(r) for r in stocks if r["sym"] in STATE["nifty50"]]
+    members = STATE.get(scope) if scope in ("nifty50", "niftybank") else None
+    scoped = bool(members)
+    if scoped:      # copies only: ranks are re-done within the scope, global ranks stay untouched
+        stocks = [dict(r) for r in stocks if r["sym"] in members]
         for side, lst in (("bull", sorted([r for r in stocks if r["from_open"] > 0], key=lambda r: -r["disp"])),
                           ("bear", sorted([r for r in stocks if r["from_open"] <= 0], key=lambda r: r["disp"]))):
             for i, r in enumerate(lst):
@@ -351,7 +360,7 @@ def snapshot(paths=True, scope=None):
         secs.setdefault(r["sector"], []).append(r)
     sectors = sorted([{"name": k, "pct": round(float(np.mean([r["pct"] for r in v])), 2), "up": sum(r["pct"] > 0 for r in v),
                        "down": sum(r["pct"] < 0 for r in v), "n": len(v)} for k, v in secs.items()], key=lambda s: -s["pct"])
-    return {"time": STATE["time"], "market": M.market_status(), "errors": STATE["errors"], "scope": "nifty50" if scoped else "all", "indices": idx, "stocks": stocks,
+    return {"time": STATE["time"], "market": M.market_status(), "errors": STATE["errors"], "scope": scope if scoped else "all", "indices": idx, "stocks": stocks,
             "sectors": sectors, "bull": [r["sym"] for r in sorted(stocks, key=lambda r: r.get("rank", 999)) if r.get("side") == "bull"],
             "bear": [r["sym"] for r in sorted(stocks, key=lambda r: r.get("rank", 999)) if r.get("side") == "bear"]}
 
@@ -393,7 +402,7 @@ def chart(sym, tf="5m"):
 
 
 def run(log=print):
-    last = {"day": None, "nse": 0, "stocks": 0, "struct": 0, "n50": 0}
+    last = {"day": None, "nse": 0, "stocks": 0, "struct": 0, "scopes": 0}
     threading.Thread(target=vol_loop, args=(log,), daemon=True).start()
     while True:
         try:
@@ -401,11 +410,8 @@ def run(log=print):
             if last["day"] != today:
                 STATE["industry"], STATE["meta"] = industries(), fno_list()
                 last.update(day=today, nse=time.time())
-                try:
-                    STATE["nifty50"] = nifty50_members()
-                except Exception as e:
-                    log(f"Nifty 50 list: {e}")
-                last["n50"] = time.time()
+                refresh_scopes(log)
+                last["scopes"] = time.time()
                 log(f"{len(STATE['meta'])} F&O stocks; loading daily levels")
                 STATE["daily_idx"] = {}
                 for k, y in INDICES.items():
@@ -422,12 +428,9 @@ def run(log=print):
                 except Exception as e:
                     log(f"NSE list: {e}")
                 last["nse"] = time.time()
-            if time.time() - last["n50"] >= (300 if not STATE["nifty50"] else 3600):
-                try:
-                    STATE["nifty50"] = nifty50_members()
-                except Exception as e:
-                    log(f"Nifty 50 list: {e}")
-                last["n50"] = time.time()
+            if time.time() - last["scopes"] >= (300 if not (STATE["nifty50"] and STATE["niftybank"]) else 3600):
+                refresh_scopes(log)
+                last["scopes"] = time.time()
             slow = time.time() < STATE["slow_until"]
             every = 12 if live and not slow else 60 if live else 300
             if time.time() - last["stocks"] >= every:

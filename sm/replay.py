@@ -102,9 +102,9 @@ def _path(bars, mins, base):
     return pts
 
 
-def frame(day, minute):
+def frame(day, minute, scope=None):
     minute = int(max(5, min(375, (int(minute) // 5) * 5)))
-    key = (day, minute)
+    key = (day, minute, scope)
     with LOCK:
         if key in _FRAME:
             _FRAME.move_to_end(key)
@@ -113,8 +113,10 @@ def frame(day, minute):
     meta = F.STATE.get("meta") or {}
     ind = F.STATE.get("industry") or {}
     stocks = {}
+    n50 = F.STATE.get("nifty50") or set()
+    scoped = scope == "nifty50" and bool(n50)
     for s, x in P.items():
-        if s in IDX:
+        if s in IDX or (scoped and s not in n50):
             continue
         b, mins = _upto(x, minute)
         if not len(b) or not x["prev"]:
@@ -164,7 +166,7 @@ def frame(day, minute):
     sectors = sorted([{"name": k, "pct": round(float(np.mean([r["pct"] for r in v])), 2), "up": sum(r["pct"] > 0 for r in v),
                        "down": sum(r["pct"] < 0 for r in v), "n": len(v)} for k, v in secs.items()], key=lambda s: -s["pct"])
     hh, mm = divmod(555 + minute, 60)
-    out = {"time": f"{day}T{hh:02d}:{mm:02d}:00+05:30", "market": "replay", "replay": {"date": day, "minute": minute},
+    out = {"time": f"{day}T{hh:02d}:{mm:02d}:00+05:30", "market": "replay", "scope": "nifty50" if scoped else "all", "replay": {"date": day, "minute": minute},
            "errors": 0, "indices": idx, "stocks": rows, "sectors": sectors,
            "bull": [r["sym"] for r in bull], "bear": [r["sym"] for r in bear]}
     with LOCK:

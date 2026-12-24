@@ -495,7 +495,7 @@ class Handler(SimpleHTTPRequestHandler):
         try:
             # Smart Money
             if u.path == "/api/sm/live":
-                return self.send_json(F.snapshot(paths=q.get("paths", "1") == "1"))
+                return self.send_json(F.snapshot(paths=q.get("paths", "1") == "1", scope=q.get("scope")))
             if u.path == "/api/sm/chart":
                 return self.send_json(F.chart(q.get("sym", "NIFTY").upper(), q.get("tf", "5m")))
             if u.path == "/api/sm/quote":
@@ -504,7 +504,7 @@ class Handler(SimpleHTTPRequestHandler):
             if u.path == "/api/sm/replay/dates":
                 return self.send_json({"dates": RP.dates()})
             if u.path == "/api/sm/replay":
-                return self.send_json(RP.frame(q.get("date", ""), int(q.get("m", "375"))))
+                return self.send_json(RP.frame(q.get("date", ""), int(q.get("m", "375")), scope=q.get("scope")))
             # A broker's login page sends the browser back here with a one-time code
             if u.path.startswith("/broker/") and u.path.endswith("/callback"):
                 return self.broker_callback(u.path.split("/")[2], q)

@@ -303,7 +303,7 @@ button.on{background:#eef2ff;border-color:var(--blue);color:var(--blue)}
 <body>
 <div id="sm">
 <header><h1>SMART MONEY</h1><span class="sub">Every F&amp;O stock and NIFTY, BANKNIFTY, SENSEX: displacement, structure, zones and liquidity, live</span>
-  <span class="sp"></span><button class="rp" id="themebtn" type="button" title="Light or dark"></button><button class="rp" id="rpbtn" type="button" title="Replay a past session">Replay</button><a href="#sectormap" onclick="document.querySelector('#sector-host').scrollIntoView({behavior:'smooth'});return false">Sector map ↓</a><span class="live" id="live"><span class="dot"></span>LIVE · –</span></header>
+  <span class="sp"></span><button class="rp" id="vsAll" type="button" title="Every F&O stock">All F&amp;O</button><button class="rp" id="vs50" type="button" title="Only the Nifty 50 stocks">Nifty 50</button><button class="rp" id="themebtn" type="button" title="Light or dark"></button><button class="rp" id="rpbtn" type="button" title="Replay a past session">Replay</button><a href="#sectormap" onclick="document.querySelector('#sector-host').scrollIntoView({behavior:'smooth'});return false">Sector map ↓</a><span class="live" id="live"><span class="dot"></span>LIVE · –</span></header>
 <div id="rbar">
   <span class="rl">Replay</span>
   <select id="rpdate" title="Session to replay"></select>
@@ -327,7 +327,7 @@ button.on{background:#eef2ff;border-color:var(--blue);color:var(--blue)}
     <div id="tiles"><div class="half" id="hbull"></div><div class="half" id="hbear"></div></div>
   </div>
   <div class="cards" id="cards"></div>
-  <div class="note">Lines: every F&amp;O stock's move since the open (green above, red below), indices dashed. Waterfall: every stock now, strongest at the top; the 20 strongest and 20 weakest connect to their tiles. Hover a line, a bar, a bead or a tile to follow one stock; hover a sector to see its stocks. Click to open its chart. Displacement = move since the open ÷ a normal day's range. Prices 2-3 s behind NSE (indices every 4 s, stocks every 12 s; Sensex 15 min late). A technical screen, not advice.</div>
+  <div class="note">Lines: every F&amp;O stock's move since the open (green above, red below), indices dashed. Waterfall: every stock now, strongest at the top; the 20 strongest and 20 weakest connect to their tiles. Hover a line, a bar, a bead or a tile to follow one stock; hover a sector to see its stocks. Click to open its chart. The All F&amp;O / Nifty 50 toggle (top right) watches every F&amp;O stock or only the index constituents. Displacement = move since the open ÷ a normal day's range. Prices 2-3 s behind NSE (indices every 4 s, stocks every 12 s; Sensex 15 min late). A technical screen, not advice.</div>
 </main>
 <div id="tip"></div>
 <div id="modal"><div class="box" id="mbox">
@@ -367,6 +367,10 @@ if (!document.documentElement.classList.contains("dark") && location.pathname.en
 applyTheme();
 const NAMES = {NIFTY: "NIFTY", BANKNIFTY: "BANKNIFTY", SENSEX: "SENSEX"};
 let D = null, BY = {}, PATHS = {}, LAST_FULL = 0, H = null, G = null;
+let VSCOPE = "all"; try { if (localStorage.getItem("ml-scope") === "nifty50") VSCOPE = "nifty50"; } catch (e) {}
+function syncScope() { const a = $("vsAll"), b = $("vs50"); if (a) a.classList.toggle("on", VSCOPE !== "nifty50"); if (b) b.classList.toggle("on", VSCOPE === "nifty50"); }
+function setScope(v) { if (v === VSCOPE) return; VSCOPE = v; try { localStorage.setItem("ml-scope", v); } catch (e) {} syncScope(); PATHS = {}; LAST_FULL = 0; H = null; PIN = null; SIG = ""; if (REPLAY) rpFrame(REPLAY.m); else load(); }
+{ const a = $("vsAll"), b = $("vs50"); if (a) a.onclick = () => setScope("all"); if (b) b.onclick = () => setScope("nifty50"); syncScope(); }
 // minutes since 09:15 IST; outside the session (after 15:30, overnight, pre-open, holidays) the last session is shown in full
 const clockMin = () => Math.floor((Date.now() / 1000 + 19800) % 86400 / 60) - 555;
 // replay: ?at=HH:MM shows the last session as it stood at that minute (from the per-minute paths)
@@ -834,7 +838,7 @@ async function load() {
   if (REPLAY) return;
   try {
     const full = Date.now() - LAST_FULL > 30000;
-    const nd = await (await fetch(full ? "/api/sm/live" : "/api/sm/live?paths=0")).json();
+    const nd = await (await fetch(full ? `/api/sm/live?scope=${VSCOPE}` : `/api/sm/live?paths=0&scope=${VSCOPE}`)).json();
     if (!nd.stocks || !nd.stocks.length) { $("live").innerHTML = "loading the tape (about a minute)…"; return; }
     if (full) { LAST_FULL = Date.now(); PATHS = Object.fromEntries(nd.stocks.map(s => [s.sym, s.path])); }
     const m = nowMin();
@@ -948,13 +952,13 @@ async function rpFrame(m) {
   $("live").className = "live replay";
   $("live").innerHTML = `REPLAY · ${esc(dlabel(REPLAY.date))} · ${hm(m)} <span class="muted" id="rpwait">loading…</span>`;
   try {
-    const nd = await (await fetch(`/api/sm/replay?date=${REPLAY.date}&m=${m}`)).json();
+    const nd = await (await fetch(`/api/sm/replay?date=${REPLAY.date}&m=${m}&scope=${VSCOPE}`)).json();
     if (!REPLAY || seq !== RPSEQ) return;
     if (!nd.stocks || !nd.stocks.length) { $("live").innerHTML = `REPLAY · ${esc(dlabel(REPLAY.date))} · no saved data for this session`; return; }
     D = nd; SIG = ""; ANIM.from = {};
     $("live").innerHTML = `REPLAY · ${esc(dlabel(REPLAY.date))} · ${hm(m)}`;
     if (!document.querySelector("#modal[style*=flex]")) render();
-    if (REPLAY.playing && m + 5 <= 375) fetch(`/api/sm/replay?date=${REPLAY.date}&m=${m + 5}`).catch(() => {});   // warm the next frame
+    if (REPLAY.playing && m + 5 <= 375) fetch(`/api/sm/replay?date=${REPLAY.date}&m=${m + 5}&scope=${VSCOPE}`).catch(() => {});   // warm the next frame
   } catch (e) { $("live").textContent = "replay: server not reachable"; }
 }
 async function rpPlay() {
